@@ -35,7 +35,7 @@
 
     <!-- Progress bar row -->
     <div class="flex items-center gap-1">
-      <!-- Label badge: minimum width for compact labels, or capped/truncated auto mode. -->
+      <!-- Label badge: compact, truncated, or full-width content. -->
       <span :class="[labelSizeClass, labelClass]">
         {{ label }}
       </span>
@@ -80,7 +80,7 @@ const props = withDefaults(
     showNowWhenIdle?: boolean
     remainingCapacity?: boolean
     /** fixed: 最小宽度居中徽章；auto: 限宽截断左对齐（监控页组合标签） */
-    labelWidth?: 'fixed' | 'auto'
+    labelWidth?: 'fixed' | 'auto' | 'content'
     precisePercent?: boolean
   }>(),
   { labelWidth: 'fixed' }
@@ -129,7 +129,9 @@ const labelClass = computed(() => {
 
 // Keep short labels aligned, but let longer labels reserve space before the bar.
 const labelSizeClass = computed(() =>
-  props.labelWidth === 'auto'
+  props.labelWidth === 'content'
+    ? 'shrink-0 whitespace-nowrap rounded px-1 text-left text-[10px] font-medium'
+    : props.labelWidth === 'auto'
     ? 'max-w-[72px] shrink-0 truncate rounded px-1 text-left text-[10px] font-medium'
     : 'min-w-[32px] shrink-0 whitespace-nowrap rounded px-1 text-center text-[10px] font-medium'
 )

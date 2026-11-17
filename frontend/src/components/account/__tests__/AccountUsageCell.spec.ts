@@ -128,8 +128,14 @@ describe('AccountUsageCell', () => {
     wrapper.unmount()
   })
 
-  it('shows Antigravity local usage and separate account/user costs when the upstream query fails', async () => {
-    getUsage.mockRejectedValue(new Error('upstream quota unavailable'))
+  it('shows current Antigravity model quotas and separate local account costs', async () => {
+    getUsage.mockResolvedValue({
+      antigravity_quota: {
+        'gemini-4-argon-high': { utilization: 1.983255, reset_time: '2026-10-20T01:00:00Z' },
+        'gemini-3.8-flash-high': { utilization: 1.983255, reset_time: '2026-10-20T01:00:00Z' },
+        'claude-opus-5-5-high': { utilization: 0.021136, reset_time: '2026-10-20T01:00:00Z' }
+      }
+    })
     const wrapper = mount(AccountUsageCell, {
       props: {
         account: makeAccount({ id: 6401 }),
@@ -138,22 +144,14 @@ describe('AccountUsageCell', () => {
       global: { stubs: { AccountQuotaInfo: true } }
     })
     await flushPromises()
-    expect(wrapper.text()).toContain('56 req')
-    expect(wrapper.find('[title="usage.accountBilled"]').text()).toBe('A $2.63')
-    expect(wrapper.find('[title="usage.userBilled"]').text()).toBe('· U <<<<<<< HEAD
-  it('shows small nonzero Antigravity quota usage', async () => {
-    getUsage.mockResolvedValue({
-      antigravity_quota: {
-        'claude-sonnet-4-5': { utilization: 0.021136, reset_time: '2026-10-21T01:00:00Z' }
-      }
-    })
-    const wrapper = mount(AccountUsageCell, {
-      props: { account: makeAccount({ id: 6401 }) },
-      global: { stubs: { AccountQuotaInfo: true } }
-    })
-    await flushPromises()
+    expect(wrapper.text()).toContain('gemini-4-argon')
+    expect(wrapper.text()).toContain('gemini-3.8-flash')
+    expect(wrapper.text()).toContain('1.98%')
     expect(wrapper.text()).toContain('0.02%')
-=======
+    expect(wrapper.text()).toContain('A $2.63')
+    wrapper.unmount()
+  })
+
   it('shows Antigravity local usage and separate account/user costs when the upstream query fails', async () => {
     getUsage.mockRejectedValue(new Error('upstream quota unavailable'))
     const wrapper = mount(AccountUsageCell, {
@@ -183,70 +181,7 @@ describe('AccountUsageCell', () => {
     expect(wrapper.text()).toContain('0 req')
     expect(wrapper.find('[title="usage.accountBilled"]').text()).toBe('A $0.00')
     expect(wrapper.find('[title="usage.userBilled"]').exists()).toBe(false)
->>>>>>> 0a67cc450 (Merge remote-tracking branch 'origin/main' into codex/antigravity-local-usage-stats)
-.00')
     wrapper.unmount()
-  })
-
-  it('renders zero local usage without inventing a user cost', async () => {
-    getUsage.mockResolvedValue({})
-    const wrapper = mount(AccountUsageCell, {
-      props: {
-        account: makeAccount({ id: 6402 }),
-        todayStats: { requests: 0, tokens: 0, cost: 0 }
-      },
-      global: { stubs: { AccountQuotaInfo: true } }
-    })
-    await flushPromises()
-    expect(wrapper.text()).toContain('0 req')
-    expect(wrapper.find('[title="usage.accountBilled"]').text()).toBe('A <<<<<<< HEAD
-  it('shows small nonzero Antigravity quota usage', async () => {
-    getUsage.mockResolvedValue({
-      antigravity_quota: {
-        'claude-sonnet-4-5': { utilization: 0.021136, reset_time: '2026-10-21T01:00:00Z' }
-      }
-    })
-    const wrapper = mount(AccountUsageCell, {
-      props: { account: makeAccount({ id: 6401 }) },
-      global: { stubs: { AccountQuotaInfo: true } }
-    })
-    await flushPromises()
-    expect(wrapper.text()).toContain('0.02%')
-=======
-  it('shows Antigravity local usage and separate account/user costs when the upstream query fails', async () => {
-    getUsage.mockRejectedValue(new Error('upstream quota unavailable'))
-    const wrapper = mount(AccountUsageCell, {
-      props: {
-        account: makeAccount({ id: 6401 }),
-        todayStats: { requests: 56, tokens: 5715898, cost: 2.6253228, user_cost: 0.003426 }
-      },
-      global: { stubs: { AccountQuotaInfo: true } }
-    })
-    await flushPromises()
-    expect(wrapper.text()).toContain('56 req')
-    expect(wrapper.find('[title="usage.accountBilled"]').text()).toBe('A $2.63')
-    expect(wrapper.find('[title="usage.userBilled"]').text()).toBe('· U $0.00')
-    wrapper.unmount()
-  })
-
-  it('renders zero local usage without inventing a user cost', async () => {
-    getUsage.mockResolvedValue({})
-    const wrapper = mount(AccountUsageCell, {
-      props: {
-        account: makeAccount({ id: 6402 }),
-        todayStats: { requests: 0, tokens: 0, cost: 0 }
-      },
-      global: { stubs: { AccountQuotaInfo: true } }
-    })
-    await flushPromises()
-    expect(wrapper.text()).toContain('0 req')
-    expect(wrapper.find('[title="usage.accountBilled"]').text()).toBe('A $0.00')
-    expect(wrapper.find('[title="usage.userBilled"]').exists()).toBe(false)
->>>>>>> 0a67cc450 (Merge remote-tracking branch 'origin/main' into codex/antigravity-local-usage-stats)
-.00')
-    expect(wrapper.find('[title="usage.userBilled"]').exists()).toBe(false)
-    wrapper.unmount()
-  })    wrapper.unmount()
   })
 
   beforeEach(() => {

@@ -393,6 +393,50 @@ func TestBuildUsageInfo_PreservesQuotaPrecision(t *testing.T) {
 	}
 }
 
+func TestBuildUsageInfo_PreservesSmallQuotaUsage(t *testing.T) {
+	fetcher := &AntigravityQuotaFetcher{}
+	info := fetcher.buildUsageInfo(&antigravity.FetchAvailableModelsResponse{
+		Models: map[string]antigravity.ModelInfo{
+			"gemini-4-argon-high":  {QuotaInfo: &antigravity.ModelQuotaInfo{RemainingFraction: 0.98016745}},
+			"claude-opus-5-5-high": {QuotaInfo: &antigravity.ModelQuotaInfo{RemainingFraction: 0.99978864}},
+		},
+	}, "g1-ultra-tier", "ULTRA", nil)
+	require.InDelta(t, 1.983255, info.AntigravityQuota["gemini-4-argon-high"].Utilization, 0.000001)
+	require.InDelta(t, 0.021136, info.AntigravityQuota["claude-opus-5-5-high"].Utilization, 0.000001)
+}
+
+func TestFetchQuotaUsesGenerationEndpoint(t *testing.T) {
+	t.Setenv(antigravityForwardBaseURLEnv, "")
+	prodCalls, paidCalls := 0, 0
+	prod := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1internal:fetchAvailableModels" {
+			prodCalls++
+		}
+		_, _ = w.Write([]byte(`{"models":{}}`))
+	}))
+	defer prod.Close()
+	paid := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1internal:fetchAvailableModels" {
+			paidCalls++
+		}
+		_, _ = w.Write([]byte(`{"models":{}}`))
+	}))
+	defer paid.Close()
+	old := antigravity.BaseURLs
+	antigravity.BaseURLs = []string{prod.URL, paid.URL}
+	t.Cleanup(func() { antigravity.BaseURLs = old })
+	fetcher := NewAntigravityQuotaFetcher(nil, &config.Config{})
+	for _, plan := range []string{"ultra", "free"} {
+		_, err := fetcher.FetchQuota(context.Background(), &Account{
+			Platform: PlatformAntigravity, Type: AccountTypeOAuth,
+			Credentials: map[string]any{"access_token": "test", "project_id": "test", "plan_type": plan},
+		}, "")
+		require.NoError(t, err)
+	}
+	require.Equal(t, 1, prodCalls)
+	require.Equal(t, 1, paidCalls)
+}
+
 func TestBuildUsageInfo_AICredits(t *testing.T) {
 	fetcher := &AntigravityQuotaFetcher{}
 	modelsResp := &antigravity.FetchAvailableModelsResponse{

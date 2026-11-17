@@ -324,7 +324,9 @@
           :key="bar.key"
           :label="bar.label"
           :title="bar.title"
+          label-width="content"
           :utilization="bar.utilization"
+          precise-percent
           :resets-at="bar.resetsAt"
           :color="bar.color"
         />
@@ -339,7 +341,8 @@
         <!-- Gemini 3 Pro -->
         <UsageProgressBar
           v-if="antigravity3ProUsageFromAPI !== null"
-          :label="t('admin.accounts.usageWindow.gemini3Pro')"
+          :label="usageInfo?.antigravity_quota?.['gemini-4-argon-high'] ? 'gemini-4-argon' : t('admin.accounts.usageWindow.gemini3Pro')"
+          label-width="content"
           :utilization="antigravity3ProUsageFromAPI.utilization"
           precise-percent
           :resets-at="antigravity3ProUsageFromAPI.resetTime"
@@ -349,7 +352,8 @@
         <!-- Gemini 3 Flash -->
         <UsageProgressBar
           v-if="antigravity3FlashUsageFromAPI !== null"
-          :label="t('admin.accounts.usageWindow.gemini3Flash')"
+          :label="usageInfo?.antigravity_quota?.['gemini-3.8-flash-high'] ? 'gemini-3.8-flash' : t('admin.accounts.usageWindow.gemini3Flash')"
+          label-width="content"
           :utilization="antigravity3FlashUsageFromAPI.utilization"
           precise-percent
           :resets-at="antigravity3FlashUsageFromAPI.resetTime"
@@ -360,6 +364,7 @@
         <UsageProgressBar
           v-if="antigravity3ImageUsageFromAPI !== null"
           :label="t('admin.accounts.usageWindow.gemini3Image')"
+          label-width="content"
           :utilization="antigravity3ImageUsageFromAPI.utilization"
           precise-percent
           :resets-at="antigravity3ImageUsageFromAPI.resetTime"
@@ -370,6 +375,7 @@
         <UsageProgressBar
           v-if="antigravityClaudeUsageFromAPI !== null"
           :label="t('admin.accounts.usageWindow.claude')"
+          label-width="content"
           :utilization="antigravityClaudeUsageFromAPI.utilization"
           precise-percent
           :resets-at="antigravityClaudeUsageFromAPI.resetTime"
@@ -1047,11 +1053,11 @@ const getAntigravityUsageFromAPI = (
 
 // Gemini 3 Pro from API
 const antigravity3ProUsageFromAPI = computed(() =>
-  getAntigravityUsageFromAPI(['gemini-3-pro-low', 'gemini-3-pro-high', 'gemini-3-pro-preview'])
+  getAntigravityUsageFromAPI(['gemini-3-pro-low', 'gemini-3-pro-high', 'gemini-3-pro-preview', 'gemini-4-argon-high', 'gemini-4-argon-medium', 'gemini-4-argon-low'])
 )
 
 // Gemini 3 Flash from API
-const antigravity3FlashUsageFromAPI = computed(() => getAntigravityUsageFromAPI(['gemini-3-flash']))
+const antigravity3FlashUsageFromAPI = computed(() => getAntigravityUsageFromAPI(['gemini-3-flash', 'gemini-3.8-flash-high', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-low']))
 
 // Gemini Image from API
 const antigravity3ImageUsageFromAPI = computed(() =>
@@ -1066,6 +1072,8 @@ const antigravityClaudeUsageFromAPI = computed(() =>
     'claude-sonnet-4-5', 'claude-opus-4-5-thinking',
     'claude-sonnet-4-6', 'claude-opus-4-6', 'claude-opus-4-6-thinking',
     'claude-opus-4-7', 'claude-opus-4-8',
+    'claude-opus-5-5-high', 'claude-opus-5-5-medium', 'claude-opus-5-5-low',
+    'claude-sonnet-5-5-high', 'claude-sonnet-5-5-medium', 'claude-sonnet-5-5-low',
   ])
 )
 

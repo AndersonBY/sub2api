@@ -188,7 +188,7 @@ func applyGeminiCompatThinkingConfig(geminiReq, claudeBody []byte, upstreamModel
 	}
 	intent := parseClaudeThinkingIntent(claudeBody)
 	out := geminiReq
-	thinkingOff := false
+	thinkingOff := strings.EqualFold(strings.TrimSpace(gjson.GetBytes(claudeBody, "output_config.effort").String()), "none") || intent.thinkingType == "disabled"
 	if !geminiModelNameCarriesThinkingTier(upstreamModel) {
 		switch param {
 		case geminiThinkingParamLevel:

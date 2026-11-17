@@ -120,6 +120,15 @@ func (s *AntigravityGatewayService) ForwardAsResponses(
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "model is required")
 	}
 
+	// Use the provider/model output budget instead of the Anthropic bridge's 8k default.
+	if request.MaxOutputTokens == nil || *request.MaxOutputTokens <= 0 {
+		limit := antigravityCompatMaxTokens
+		if metadata, ok := account.GetUpstreamModelMetadata(account.GetMappedModel(request.Model)); ok && metadata.MaxOutputTokens > 0 {
+			limit = int(metadata.MaxOutputTokens)
+		}
+		request.MaxOutputTokens = &limit
+	}
+
 	claudeRequest, err := convertAntigravityCompatResponsesToAnthropic(&request)
 	if err != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -289,7 +298,16 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 		_ = s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
 	}
-	geminiBody, err := s.buildAntigravityCompatGeminiBody(ctx, request.claudeBody, &claudeRequest, projectID, mappedModel)
+	includeThoughts := request.clientStream
+	if request.protocol == antigravityCompatResponses {
+		switch gjson.GetBytes(request.originalBody, "reasoning.summary").String() {
+		case "auto", "concise", "detailed":
+			includeThoughts = true
+		default:
+			includeThoughts = false
+		}
+	}
+	geminiBody, err := s.buildAntigravityCompatGeminiBody(ctx, request.claudeBody, &claudeRequest, projectID, mappedModel, includeThoughts)
 	if err != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Invalid request")
 	}
@@ -311,18 +329,21 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBody(
 	claudeRequest *antigravity.ClaudeRequest,
 	projectID string,
 	mappedModel string,
+	includeThoughts bool,
 ) ([]byte, error) {
 	if strings.HasPrefix(strings.ToLower(mappedModel), "gemini-") {
 		body, err := convertClaudeMessagesToGeminiGenerateContent(claudeBody, mappedModel)
 		if err != nil {
 			return nil, err
 		}
+		// The mapped model suffix carries the selected tier in v0.2.22; keep it
+		// intact so the upstream tier parser does not receive a duplicate level.
+		body = applyGeminiCompatThinkingConfig(body, claudeBody, mappedModel, includeThoughts)
 		body, err = enableMixedGeminiToolInvocations(body)
 		if err != nil {
 			return nil, err
 		}
 		body = ensureGeminiFunctionCallThoughtSignatures(body)
-		body = applyGeminiCompatThinkingConfig(body, claudeBody, mappedModel, claudeRequest != nil && claudeRequest.Stream)
 		body, err = injectIdentityPatchToGeminiRequest(body)
 		if err != nil {
 			return nil, err

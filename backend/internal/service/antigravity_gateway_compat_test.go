@@ -568,7 +568,7 @@ func TestBuildAntigravityCompatGeminiBody_ConfiguresMixedToolInvocations(t *test
 		t.Run(tt.name, func(t *testing.T) {
 			claudeBody := []byte(`{"messages":[{"role":"user","content":"hello"}],"tools":` + tt.tools + `}`)
 			claudeBody = bytes.ReplaceAll(claudeBody, []byte{92}, nil)
-			body, err := svc.buildAntigravityCompatGeminiBody(context.Background(), claudeBody, nil, "project-1", "gemini-2.5-flash")
+			body, err := svc.buildAntigravityCompatGeminiBody(context.Background(), claudeBody, nil, "project-1", "gemini-2.5-flash", false)
 			require.NoError(t, err)
 
 			var wrapped map[string]any
@@ -666,6 +666,64 @@ func TestAntigravityCompatResponsesCodexWebSearchMixedWithFunctionsDropsBuiltins
 		require.False(t, tool.Get("googleSearch").Exists())
 	}
 	require.False(t, gjson.GetBytes(requestBody, "request.toolConfig.includeServerSideToolInvocations").Exists())
+}
+
+func TestAntigravityCompatResponsesOutputBudget(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tt := range []struct {
+		name     string
+		limit    any
+		omit     bool
+		metadata int64
+		want     int64
+	}{
+		{name: "mapped Argon model capability", omit: true, metadata: 65536, want: 65536},
+		{name: "native default without metadata", omit: true, want: 64000},
+		{name: "null uses model capability", limit: nil, metadata: 65536, want: 65536},
+		{name: "zero retains default semantics", limit: 0, metadata: 65536, want: 65536},
+		{name: "explicit small budget is preserved", limit: 128, metadata: 65536, want: 128},
+		{name: "explicit large budget is preserved", limit: 32768, metadata: 65536, want: 32768},
+		{name: "explicit model maximum is preserved", limit: 65536, metadata: 65536, want: 65536},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			upstream := &queuedHTTPUpstreamStub{responses: []*http.Response{antigravityCompatSuccessResponse()}}
+			svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize}, upstream)
+			account := newAntigravityCompatAccount(AccountTypeOAuth)
+			account.Credentials["model_mapping"] = map[string]any{"gemini-4-argon": "gemini-4-argon-high"}
+			if tt.metadata > 0 {
+				account.SetUpstreamModelMetadataSnapshot(UpstreamModelMetadataSnapshot{
+					Models: map[string]UpstreamModelMetadata{"gemini-4-argon-high": {MaxOutputTokens: tt.metadata}},
+				})
+			}
+			request := map[string]any{"model": "gemini-4-argon", "input": "Reply OK.", "stream": true}
+			if !tt.omit {
+				request["max_output_tokens"] = tt.limit
+			}
+			body, err := json.Marshal(request)
+			require.NoError(t, err)
+			c, _ := newAntigravityCompatContext(http.MethodPost, "/v1/responses", body)
+			_, err = svc.ForwardAsResponses(context.Background(), c, account, body, nil)
+			require.NoError(t, err)
+			require.Len(t, upstream.requestBodies, 1)
+			require.Equal(t, tt.want, gjson.GetBytes(upstream.requestBodies[0], "request.generationConfig.maxOutputTokens").Int())
+		})
+	}
+}
+
+func TestAntigravityCompatResponsesOutputTruncationRemainsIncomplete(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	response := antigravityCompatSuccessResponse()
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	response.Body = io.NopCloser(strings.NewReader(strings.ReplaceAll(string(body), `"finishReason":"STOP"`, `"finishReason":"MAX_TOKENS"`)))
+	upstream := &queuedHTTPUpstreamStub{responses: []*http.Response{response}}
+	svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize}, upstream)
+	request := []byte(`{"model":"gemini-3.1-pro-high","input":"Reply OK.","stream":true,"max_output_tokens":128}`)
+	c, recorder := newAntigravityCompatContext(http.MethodPost, "/v1/responses", request)
+	_, err = svc.ForwardAsResponses(context.Background(), c, newAntigravityCompatAccount(AccountTypeOAuth), request, nil)
+	require.NoError(t, err)
+	require.Contains(t, recorder.Body.String(), `"type":"response.incomplete"`)
+	require.Contains(t, recorder.Body.String(), `"reason":"max_output_tokens"`)
 }
 
 func TestAntigravityCompatPreservesChatTokenLimit(t *testing.T) {
@@ -1012,7 +1070,7 @@ func TestAntigravityCompatFirstEventTimeoutTriggersFailover(t *testing.T) {
 		require.Nil(t, got.result)
 		var failoverErr *UpstreamFailoverError
 		require.ErrorAs(t, got.err, &failoverErr)
-		require.True(t, failoverErr.RetryableOnSameAccount)
+		require.False(t, failoverErr.RetryableOnSameAccount)
 		require.Empty(t, recorder.Header().Get("Content-Type"))
 	case <-time.After(2 * time.Second):
 		_ = writer.Close()
@@ -1067,7 +1125,7 @@ func TestAntigravityCompatStreamErrorCommitsSingleTerminalFrame(t *testing.T) {
 	require.Error(t, err)
 	require.Nil(t, result)
 	require.True(t, IsResponseCommitted(c))
-	require.Equal(t, 1, strings.Count(recorder.Body.String(), "event: error"))
+	require.Equal(t, 1, strings.Count(recorder.Body.String(), "event: response.failed"))
 }
 
 func TestAntigravityCompatKeepaliveAfterFirstEvent(t *testing.T) {
@@ -1145,7 +1203,7 @@ func TestAntigravityCompatHandlerPreContentKeepalive(t *testing.T) {
 		want    string
 	}{
 		{"silent chat", func() antigravityCompatStreamAdapter { return newAntigravityChatStreamAdapter("gemini-3.1-pro", false) }, "", `"upstream_error"`},
-		{"signature-only responses", func() antigravityCompatStreamAdapter { return newAntigravityResponsesStreamAdapter("gemini-3.1-pro") }, `data: {"response":{"candidates":[{"content":{"parts":[{"thoughtSignature":"sig","text":""}]}}]}}` + "\n\n", "event: error"},
+		{"signature-only responses", func() antigravityCompatStreamAdapter { return newAntigravityResponsesStreamAdapter("gemini-3.1-pro") }, `data: {"response":{"candidates":[{"content":{"parts":[{"thoughtSignature":"sig","text":""}]}}]}}` + "\n\n", "event: response.failed"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize, StreamDataIntervalTimeout: 30}, nil)
@@ -1199,7 +1257,7 @@ func TestAntigravityCompatHandlerRepeatsPreContentKeepalive(t *testing.T) {
 	require.NoError(t, pipeWriter.Close())
 	require.Error(t, <-done)
 	require.GreaterOrEqual(t, strings.Count(recorder.Body.String(), ": ping\n\n"), 3)
-	require.Contains(t, recorder.Body.String(), "event: error")
+	require.Contains(t, recorder.Body.String(), "event: response.failed")
 	require.True(t, IsResponseCommitted(c))
 }
 
@@ -1239,7 +1297,7 @@ func TestAntigravityCompatHandlerPreContentDeadlineWithCommentOnlyStream(t *test
 		t.Fatal("comment-only stream exceeded pre-content deadline")
 	}
 	require.Contains(t, recorder.Body.String(), ": ping\n\n")
-	require.Contains(t, recorder.Body.String(), "event: error")
+	require.Contains(t, recorder.Body.String(), "event: response.failed")
 	require.True(t, IsResponseCommitted(c))
 	_ = pipeWriter.Close()
 }
@@ -1304,7 +1362,7 @@ func TestAntigravityCompatEmptyAfterKeepaliveReportsStreamError(t *testing.T) {
 		want    string
 	}{
 		{"chat completions", newAntigravityChatStreamAdapter("gemini-3.1-pro", false), `"upstream_error"`},
-		{"responses", newAntigravityResponsesStreamAdapter("gemini-3.1-pro"), "event: error"},
+		{"responses", newAntigravityResponsesStreamAdapter("gemini-3.1-pro"), "event: response.failed"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			c, recorder := newAntigravityCompatContext(http.MethodPost, "/", nil)
@@ -1345,7 +1403,7 @@ func TestAntigravityCompatGeminiThinkingConfig(t *testing.T) {
 		require.Len(t, upstream.requestBodies, 1)
 
 		cfg := gjson.GetBytes(upstream.requestBodies[0], "request.generationConfig.thinkingConfig")
-		require.True(t, cfg.Get("includeThoughts").Bool(), "thinkingConfig=%s", cfg.Raw)
+		require.False(t, cfg.Get("includeThoughts").Bool(), "thinkingConfig=%s", cfg.Raw)
 		require.False(t, cfg.Get("thinkingLevel").Exists(), "tier-suffixed model must not set thinkingLevel: %s", cfg.Raw)
 		require.False(t, cfg.Get("thinkingBudget").Exists(), "tier-suffixed model must not set thinkingBudget: %s", cfg.Raw)
 	})
@@ -1391,7 +1449,7 @@ func TestAntigravityCompatGeminiThinkingConfig(t *testing.T) {
 		require.Equal(t, "gemini-4-argon-low", result.UpstreamModel)
 
 		cfg := gjson.GetBytes(upstream.requestBodies[0], "request.generationConfig.thinkingConfig")
-		require.True(t, cfg.Get("includeThoughts").Bool(), "thinkingConfig=%s", cfg.Raw)
+		require.False(t, cfg.Get("includeThoughts").Bool(), "thinkingConfig=%s", cfg.Raw)
 		require.False(t, cfg.Get("thinkingLevel").Exists(), "thinkingConfig=%s", cfg.Raw)
 	})
 
@@ -1413,7 +1471,7 @@ func TestAntigravityCompatGeminiThinkingConfig(t *testing.T) {
 
 		cfg := gjson.GetBytes(upstream.requestBodies[0], "request.generationConfig.thinkingConfig")
 		require.Equal(t, "medium", cfg.Get("thinkingLevel").String(), "thinkingConfig=%s", cfg.Raw)
-		require.True(t, cfg.Get("includeThoughts").Bool(), "thinkingConfig=%s", cfg.Raw)
+		require.False(t, cfg.Get("includeThoughts").Bool(), "thinkingConfig=%s", cfg.Raw)
 	})
 
 	t.Run("non-streaming responses do not force includeThoughts", func(t *testing.T) {
