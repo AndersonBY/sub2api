@@ -23,8 +23,8 @@ func TestAntigravityRecoveryPreContentTimeoutPreservesFailover(t *testing.T) {
 			svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize}, nil)
 			c, recorder := newAntigravityCompatContext(http.MethodPost, "/v1/responses", nil)
 			reader, writer := io.Pipe()
-			defer reader.Close()
-			defer writer.Close()
+			defer func() { _ = reader.Close() }()
+			defer func() { _ = writer.Close() }()
 			if line != "" {
 				go func() { _, _ = io.WriteString(writer, line) }()
 			}
@@ -89,8 +89,8 @@ func TestAntigravityRecoveryCommentsDoNotExtendContentIdle(t *testing.T) {
 	svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize, StreamDataIntervalTimeout: 1}, nil)
 	c, recorder := newAntigravityCompatContext(http.MethodPost, "/v1/responses", nil)
 	reader, writer := io.Pipe()
-	defer reader.Close()
-	defer writer.Close()
+	defer func() { _ = reader.Close() }()
+	defer func() { _ = writer.Close() }()
 	go func() {
 		_, _ = io.WriteString(writer, `data: {"response":{"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}}`+"\n\n")
 		ticker := time.NewTicker(20 * time.Millisecond)
@@ -123,8 +123,8 @@ func TestAntigravityRecoveryConfiguredFirstOutputBudget(t *testing.T) {
 	}, nil)
 	c, recorder := newAntigravityCompatContext(http.MethodPost, "/v1/responses", nil)
 	reader, writer := io.Pipe()
-	defer reader.Close()
-	defer writer.Close()
+	defer func() { _ = reader.Close() }()
+	defer func() { _ = writer.Close() }()
 	result, err := svc.handleAntigravityCompatStreamWithKeepaliveInterval(c,
 		&http.Response{StatusCode: http.StatusOK, Body: reader}, time.Now().Add(-950*time.Millisecond),
 		"gemini-4-carbon", newAntigravityResponsesStreamAdapter("gemini-4-carbon"), "test", 0, time.Second)
@@ -141,10 +141,10 @@ func TestAntigravityRecoveryRealProgressKeepsStreamAlive(t *testing.T) {
 	svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize, StreamDataIntervalTimeout: 1}, nil)
 	c, recorder := newAntigravityCompatContext(http.MethodPost, "/v1/responses", nil)
 	reader, writer := io.Pipe()
-	defer reader.Close()
-	defer writer.Close()
+	defer func() { _ = reader.Close() }()
+	defer func() { _ = writer.Close() }()
 	go func() {
-		defer writer.Close()
+		defer func() { _ = writer.Close() }()
 		for i := 0; i < 3; i++ {
 			if _, err := io.WriteString(writer, `data: {"response":{"candidates":[{"content":{"parts":[{"text":"progress"}]}}]}}`+"\n\n"); err != nil {
 				return
@@ -167,8 +167,8 @@ func TestAntigravityRecoveryHTTPStatusRouter(t *testing.T) {
 				c, _ := gin.CreateTestContext(w)
 				c.Request = request
 				reader, writer := io.Pipe()
-				defer reader.Close()
-				defer writer.Close()
+				defer func() { _ = reader.Close() }()
+				defer func() { _ = writer.Close() }()
 				if partial {
 					go func() {
 						_, _ = io.WriteString(writer, `data: {"response":{"candidates":[{"content":{"parts":[{"text":"primary-partial"}]}}]}}`+"\n\n")
@@ -196,16 +196,16 @@ func TestAntigravityRecoveryHTTPStatusRouter(t *testing.T) {
 				for i, target := range []string{primary.URL, fallback.URL} {
 					response, err := http.Post(target, "application/json", strings.NewReader(`{"input":"synthetic"}`))
 					if err != nil {
-						http.Error(w, err.Error(), 502)
+						http.Error(w, err.Error(), http.StatusBadGateway)
 						return
 					}
 					if i == 0 && response.StatusCode >= 500 {
-						response.Body.Close()
+						_ = response.Body.Close()
 						continue
 					}
 					w.WriteHeader(response.StatusCode)
 					_, _ = io.Copy(w, response.Body)
-					response.Body.Close()
+					_ = response.Body.Close()
 					return
 				}
 			}))
@@ -213,7 +213,7 @@ func TestAntigravityRecoveryHTTPStatusRouter(t *testing.T) {
 			client := &http.Client{Timeout: 2 * time.Second}
 			response, err := client.Get(router.URL)
 			require.NoError(t, err)
-			defer response.Body.Close()
+			defer func() { _ = response.Body.Close() }()
 			body, err := io.ReadAll(response.Body)
 			require.NoError(t, err)
 			if partial {

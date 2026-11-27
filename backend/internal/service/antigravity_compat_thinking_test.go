@@ -154,9 +154,9 @@ func TestAntigravityCompatResponsesThoughtsStaySeparateThroughToolContinuation(t
 		}
 		switch gjson.Get(payload, "type").String() {
 		case "response.reasoning_summary_text.delta":
-			reasoning.WriteString(gjson.Get(payload, "delta").String())
+			_, _ = reasoning.WriteString(gjson.Get(payload, "delta").String())
 		case "response.output_text.delta":
-			visible.WriteString(gjson.Get(payload, "delta").String())
+			_, _ = visible.WriteString(gjson.Get(payload, "delta").String())
 		case "response.completed":
 			require.NoError(t, json.Unmarshal([]byte(gjson.Get(payload, "response.output").Raw), &output))
 		}
