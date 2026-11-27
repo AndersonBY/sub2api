@@ -35,7 +35,7 @@
 
     <!-- Progress bar row -->
     <div class="flex items-center gap-1">
-      <!-- Label badge: compact, truncated, or full-width content. -->
+      <!-- Label badge: minimum width for compact labels, or capped/truncated auto mode. -->
       <span :class="[labelSizeClass, labelClass]">
         {{ label }}
       </span>

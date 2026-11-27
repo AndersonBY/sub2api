@@ -307,6 +307,9 @@ func (s *AntigravityGatewayService) prepareAntigravityCompatCall(
 			includeThoughts = false
 		}
 	}
+	if s.settingService != nil && s.settingService.cfg != nil && s.settingService.cfg.Gateway.AntigravityGeminiOmitIncludeThoughts {
+		includeThoughts = false
+	}
 	geminiBody, err := s.buildAntigravityCompatGeminiBody(ctx, request.claudeBody, &claudeRequest, projectID, mappedModel, includeThoughts)
 	if err != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "Invalid request")
