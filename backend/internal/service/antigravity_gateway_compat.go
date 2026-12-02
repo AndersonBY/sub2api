@@ -133,6 +133,8 @@ func (s *AntigravityGatewayService) ForwardAsResponses(
 	if err != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 	}
+	// Antigravity's final provider transform applies its own thinking constraints.
+	claudeRequest.MaxTokens = *request.MaxOutputTokens
 	claudeRequest.Stream = request.Stream
 	claudeBody, err := json.Marshal(claudeRequest)
 	if err != nil {
