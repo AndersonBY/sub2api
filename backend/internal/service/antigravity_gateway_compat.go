@@ -120,21 +120,11 @@ func (s *AntigravityGatewayService) ForwardAsResponses(
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", "model is required")
 	}
 
-	// Use the provider/model output budget instead of the Anthropic bridge's 8k default.
-	if request.MaxOutputTokens == nil || *request.MaxOutputTokens <= 0 {
-		limit := antigravityCompatMaxTokens
-		if metadata, ok := account.GetUpstreamModelMetadata(account.GetMappedModel(request.Model)); ok && metadata.MaxOutputTokens > 0 {
-			limit = int(metadata.MaxOutputTokens)
-		}
-		request.MaxOutputTokens = &limit
-	}
-
 	claudeRequest, err := convertAntigravityCompatResponsesToAnthropic(&request)
 	if err != nil {
 		return nil, s.writeAntigravityCompatError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 	}
-	// Antigravity's final provider transform applies its own thinking constraints.
-	claudeRequest.MaxTokens = *request.MaxOutputTokens
+	preserveResponsesTokenLimit(&request, claudeRequest, account)
 	claudeRequest.Stream = request.Stream
 	claudeBody, err := json.Marshal(claudeRequest)
 	if err != nil {
@@ -217,6 +207,30 @@ func preserveChatCompletionTokenLimit(request *apicompat.ChatCompletionsRequest,
 	if limit != nil && *limit > 0 {
 		claudeRequest.MaxTokens = min(*limit, antigravityCompatMaxTokens)
 	}
+}
+
+func preserveResponsesTokenLimit(
+	request *apicompat.ResponsesRequest,
+	claudeRequest *apicompat.AnthropicRequest,
+	account *Account,
+) {
+	if request == nil || claudeRequest == nil {
+		return
+	}
+	limit := antigravityCompatMaxTokens
+	if request.MaxOutputTokens != nil && *request.MaxOutputTokens > 0 {
+		limit = *request.MaxOutputTokens
+	} else if account != nil {
+		if metadata, ok := account.GetUpstreamModelMetadata(account.GetMappedModel(request.Model)); ok && metadata.MaxOutputTokens > 0 {
+			limit = int(metadata.MaxOutputTokens)
+		}
+	}
+	limit = min(limit, antigravityCompatMaxTokens)
+	if claudeRequest.Thinking != nil && claudeRequest.Thinking.Type == "enabled" &&
+		claudeRequest.Thinking.BudgetTokens > 0 && limit <= claudeRequest.Thinking.BudgetTokens {
+		limit = min(antigravityCompatMaxTokens, claudeRequest.Thinking.BudgetTokens+1000)
+	}
+	claudeRequest.MaxTokens = limit
 }
 
 func (s *AntigravityGatewayService) forwardAntigravityCompat(
@@ -337,7 +351,7 @@ func (s *AntigravityGatewayService) buildAntigravityCompatGeminiBody(
 	includeThoughts bool,
 ) ([]byte, error) {
 	if strings.HasPrefix(strings.ToLower(mappedModel), "gemini-") {
-		body, err := convertClaudeMessagesToGeminiGenerateContent(claudeBody, mappedModel)
+		body, err := buildGeminiGenerateContent(claudeBody, mappedModel, false, nil)
 		if err != nil {
 			return nil, err
 		}

@@ -17,18 +17,19 @@ func TestAntigravityCompatResponsesThinkingConfig(t *testing.T) {
 	tests := []struct {
 		name, effort, summary, model, mapped, level string
 		stream, thoughts                            bool
+		wantMax                                     int64
 	}{
-		{name: "high auto", effort: "high", summary: "auto", stream: true, level: "", thoughts: true},
-		{name: "high concise", effort: "high", summary: "concise", stream: true, level: "", thoughts: true},
-		{name: "high detailed", effort: "high", summary: "detailed", stream: true, level: "", thoughts: true},
-		{name: "nonstream summary", effort: "high", summary: "auto", level: "", thoughts: true},
-		{name: "summary omitted", effort: "high", stream: true, level: ""},
-		{name: "summary none", effort: "high", summary: "none", stream: true, level: ""},
-		{name: "summary null", effort: "high", summary: "null", stream: true, level: ""},
+		{name: "high auto", effort: "high", summary: "auto", stream: true, level: "", thoughts: true, wantMax: 11240},
+		{name: "high concise", effort: "high", summary: "concise", stream: true, level: "", thoughts: true, wantMax: 11240},
+		{name: "high detailed", effort: "high", summary: "detailed", stream: true, level: "", thoughts: true, wantMax: 11240},
+		{name: "nonstream summary", effort: "high", summary: "auto", level: "", thoughts: true, wantMax: 11240},
+		{name: "summary omitted", effort: "high", stream: true, level: "", wantMax: 11240},
+		{name: "summary none", effort: "high", summary: "none", stream: true, level: "", wantMax: 11240},
+		{name: "summary null", effort: "high", summary: "null", stream: true, level: "", wantMax: 11240},
 		{name: "low still returns requested summary", effort: "low", summary: "auto", stream: true, level: "", thoughts: true},
-		{name: "medium retains existing model fallback", effort: "medium", summary: "auto", stream: true, level: "", thoughts: true},
-		{name: "none uses supported minimum without summary", effort: "none", summary: "auto", stream: true, level: ""},
-		{name: "minimal uses supported minimum", effort: "minimal", summary: "auto", stream: true, level: "", thoughts: true},
+		{name: "medium retains existing model fallback", effort: "medium", summary: "auto", stream: true, level: "", thoughts: true, wantMax: 5096},
+		{name: "none uses supported minimum without summary", effort: "none", summary: "auto", stream: true, level: "", wantMax: 11240},
+		{name: "minimal uses supported minimum", effort: "minimal", summary: "auto", stream: true, level: "", thoughts: true, wantMax: 11240},
 		{name: "missing effort follows selected high model", summary: "auto", stream: true, level: "", thoughts: true},
 		{name: "missing reasoning follows selected high model", stream: true, level: ""},
 		{name: "selected low model default", model: "gemini-3.8-flash", mapped: "gemini-3.8-flash-low", stream: true, level: ""},
@@ -77,7 +78,11 @@ func TestAntigravityCompatResponsesThinkingConfig(t *testing.T) {
 			require.Equal(t, tt.level, tc.Get("thinkingLevel").String())
 			require.Equal(t, tt.thoughts, tc.Get("includeThoughts").Bool())
 			require.False(t, tc.Get("thinkingBudget").Exists())
-			require.Equal(t, int64(2048), gjson.GetBytes(wire, "request.generationConfig.maxOutputTokens").Int())
+			wantMax := tt.wantMax
+			if wantMax == 0 {
+				wantMax = 2048
+			}
+			require.Equal(t, wantMax, gjson.GetBytes(wire, "request.generationConfig.maxOutputTokens").Int())
 			require.Equal(t, "lookup_fixture", gjson.GetBytes(wire, "request.tools.0.functionDeclarations.0.name").String())
 			require.False(t, gjson.GetBytes(wire, "request.tools.0.googleSearch").Exists())
 		})

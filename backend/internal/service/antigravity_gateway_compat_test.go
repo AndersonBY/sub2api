@@ -590,6 +590,26 @@ func TestAntigravityCompatRejectsUnsupportedAccountType(t *testing.T) {
 	}
 }
 
+func TestBuildAntigravityCompatGeminiBody_BillingHeader(t *testing.T) {
+	const header = "x-anthropic-billing-header: cch=abc;"
+	svc := &AntigravityGatewayService{}
+	for _, tail := range []string{"x-anthropic-billing-header:value", "  Hello"} {
+		request, err := convertAntigravityCompatResponsesToAnthropic(&apicompat.ResponsesRequest{
+			Model:        "gemini-2.5-flash",
+			Instructions: header + "\n" + header + "\n" + tail,
+			Input:        json.RawMessage(`"hi"`),
+		})
+		require.NoError(t, err)
+		body, err := json.Marshal(request)
+		require.NoError(t, err)
+		wrapped, err := svc.buildAntigravityCompatGeminiBody(context.Background(), body, nil, "project-1", request.Model, false)
+		require.NoError(t, err)
+		if got := gjson.GetBytes(wrapped, "request.systemInstruction.parts.1.text").String(); got != tail {
+			t.Errorf("system text = %q, want %q", got, tail)
+		}
+	}
+}
+
 func TestBuildAntigravityCompatGeminiBody_ConfiguresMixedToolInvocations(t *testing.T) {
 	svc := &AntigravityGatewayService{}
 	tests := []struct {
@@ -730,13 +750,14 @@ func TestAntigravityCompatResponsesOutputBudget(t *testing.T) {
 		metadata int64
 		want     int64
 	}{
-		{name: "mapped Argon model capability", omit: true, metadata: 65536, want: 65536},
+		{name: "mapped Argon model capability is capped", omit: true, metadata: 65536, want: 64000},
 		{name: "native default without metadata", omit: true, want: 64000},
-		{name: "null uses model capability", limit: nil, metadata: 65536, want: 65536},
-		{name: "zero retains default semantics", limit: 0, metadata: 65536, want: 65536},
+		{name: "null uses capped model capability", limit: nil, metadata: 65536, want: 64000},
+		{name: "zero retains capped default semantics", limit: 0, metadata: 65536, want: 64000},
 		{name: "explicit small budget is preserved", limit: 128, metadata: 65536, want: 128},
 		{name: "explicit large budget is preserved", limit: 32768, metadata: 65536, want: 32768},
-		{name: "explicit model maximum is preserved", limit: 65536, metadata: 65536, want: 65536},
+		{name: "explicit model maximum is capped", limit: 65536, metadata: 65536, want: 64000},
+		{name: "metadata above bridge ceiling is capped", omit: true, metadata: 131072, want: 64000},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			upstream := &queuedHTTPUpstreamStub{responses: []*http.Response{antigravityCompatSuccessResponse()}}
@@ -761,6 +782,19 @@ func TestAntigravityCompatResponsesOutputBudget(t *testing.T) {
 			require.Equal(t, tt.want, gjson.GetBytes(upstream.requestBodies[0], "request.generationConfig.maxOutputTokens").Int())
 		})
 	}
+}
+
+func TestAntigravityCompatResponsesOutputBudgetKeepsThinkingValid(t *testing.T) {
+	upstream := &queuedHTTPUpstreamStub{responses: []*http.Response{antigravityCompatSuccessResponse()}}
+	svc := newAntigravityCompatService(config.GatewayConfig{MaxLineSize: defaultMaxLineSize}, upstream)
+	account := newAntigravityCompatAccount(AccountTypeOAuth)
+	account.Credentials["model_mapping"] = map[string]any{"gemini-4-argon": "gemini-4-argon-high"}
+	body := []byte(`{"model":"gemini-4-argon","input":"Reply OK.","stream":true,"max_output_tokens":8192,"reasoning":{"effort":"high"}}`)
+	c, _ := newAntigravityCompatContext(http.MethodPost, "/v1/responses", body)
+	_, err := svc.ForwardAsResponses(context.Background(), c, account, body, nil)
+	require.NoError(t, err)
+	require.Len(t, upstream.requestBodies, 1)
+	require.Equal(t, int64(11240), gjson.GetBytes(upstream.requestBodies[0], "request.generationConfig.maxOutputTokens").Int())
 }
 
 func TestAntigravityCompatResponsesOutputTruncationRemainsIncomplete(t *testing.T) {

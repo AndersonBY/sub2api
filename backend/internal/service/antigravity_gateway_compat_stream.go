@@ -331,16 +331,20 @@ func (s *AntigravityGatewayService) handleAntigravityCompatStreamAfterHeaders(
 	prefix string,
 ) (*antigravityStreamResult, error) {
 	interval, maxWait := s.antigravityCompatPreContentKeepaliveInterval(), s.antigravityCompatPreContentMaxWait()
+	streamStart := time.Now()
 	if s.settingService != nil && s.settingService.cfg != nil {
 		if seconds := s.settingService.cfg.Gateway.AntigravityCompatFirstOutputTimeoutSeconds; seconds > 0 {
 			interval, maxWait = 0, time.Duration(seconds)*time.Second
+			// The explicit first-output budget covers both response-header wait and
+			// the silent body stage, matching the failover boundary it protects.
+			streamStart = startTime
 		}
 	}
 	return s.handleAntigravityCompatStreamWithTiming(
 		c,
 		resp,
 		startTime,
-		time.Now(),
+		streamStart,
 		originalModel,
 		adapter,
 		prefix,

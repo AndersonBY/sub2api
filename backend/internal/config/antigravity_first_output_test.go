@@ -15,7 +15,7 @@ func TestAntigravityCompatFirstOutputTimeoutConfig(t *testing.T) {
 	cfg, err = Load()
 	require.NoError(t, err)
 	require.Equal(t, 60, cfg.Gateway.AntigravityCompatFirstOutputTimeoutSeconds)
-	for _, seconds := range []int{-1, 601} {
+	for _, seconds := range []int{-1, 4, 601} {
 		cfg.Gateway.AntigravityCompatFirstOutputTimeoutSeconds = seconds
 		require.ErrorContains(t, cfg.Validate(), "antigravity_compat_first_output_timeout_seconds")
 	}

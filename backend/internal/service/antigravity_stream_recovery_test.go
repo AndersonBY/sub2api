@@ -125,9 +125,9 @@ func TestAntigravityRecoveryConfiguredFirstOutputBudget(t *testing.T) {
 	reader, writer := io.Pipe()
 	defer func() { _ = reader.Close() }()
 	defer func() { _ = writer.Close() }()
-	result, err := svc.handleAntigravityCompatStreamWithKeepaliveInterval(c,
+	result, err := svc.handleAntigravityCompatStreamAfterHeaders(c,
 		&http.Response{StatusCode: http.StatusOK, Body: reader}, time.Now().Add(-950*time.Millisecond),
-		"gemini-4-carbon", newAntigravityResponsesStreamAdapter("gemini-4-carbon"), "test", 0, time.Second)
+		"gemini-4-carbon", newAntigravityResponsesStreamAdapter("gemini-4-carbon"), "test")
 	var failover *UpstreamFailoverError
 	require.ErrorAs(t, err, &failover)
 	require.Equal(t, http.StatusGatewayTimeout, failover.StatusCode)
